@@ -1,0 +1,638 @@
+-- MOBILE HOTBAR 6→10 SLOTS WITH CUSTOM TOOL PLACEMENT 📱💀
+-- DRAG TOOLS TO ANY SLOT EDITION
+-- Version: Custom Tool Placement v6.0 FIXED
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Variables
+local hotbarContainer = nil
+local isDragging = false
+local dragStart = nil
+local startPos = nil
+local customSlots = {} -- Store custom tool assignments
+local isToolSelectMode = false
+local selectedSlot = nil
+local toolSelector = nil
+local slotButtons = {}
+
+-- Notification function
+local function sendNotification(title, text)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "📱 " .. title .. " 📱";
+            Text = text;
+            Duration = 3;
+        })
+    end)
+end
+
+-- Equip tool from slot function
+local function equipToolFromSlot(slotNumber)
+    local tool = nil
+    
+    -- Check if there's a custom tool assigned to this slot
+    if customSlots[slotNumber] then
+        tool = customSlots[slotNumber]
+    else
+        -- Use default behavior - get tools from backpack
+        local backpack = LocalPlayer.Backpack
+        if backpack then
+            local tools = {}
+            for _, t in pairs(backpack:GetChildren()) do
+                if t:IsA("Tool") then
+                    table.insert(tools, t)
+                end
+            end
+            
+            if tools[slotNumber] then
+                tool = tools[slotNumber]
+            end
+        end
+    end
+    
+    -- Equip the tool
+    if tool and tool.Parent then
+        local character = LocalPlayer.Character
+        if character and character:FindFirstChild("Humanoid") then
+            -- Unequip current tool first
+            for _, equippedTool in pairs(character:GetChildren()) do
+                if equippedTool:IsA("Tool") then
+                    equippedTool.Parent = LocalPlayer.Backpack
+                end
+            end
+            
+            -- Equip new tool
+            if tool.Parent == LocalPlayer.Backpack then
+                tool.Parent = character
+                sendNotification("EQUIPPED", tool.Name .. " equipped! 🔧")
+            end
+        end
+    end
+end
+
+-- Update slot display
+local function updateSlotDisplay(slotNumber)
+    local slot = slotButtons[slotNumber]
+    if not slot then return end
+    
+    local toolIcon = slot:FindFirstChild("ToolIcon")
+    local customIndicator = slot:FindFirstChild("CustomIndicator")
+    
+    if not toolIcon or not customIndicator then return end
+    
+    local tool = nil
+    local isCustom = false
+    
+    -- Check for custom tool
+    if customSlots[slotNumber] then
+        tool = customSlots[slotNumber]
+        isCustom = true
+    else
+        -- Get default tool
+        local backpack = LocalPlayer.Backpack
+        if backpack then
+            local tools = {}
+            for _, t in pairs(backpack:GetChildren()) do
+                if t:IsA("Tool") then
+                    table.insert(tools, t)
+                end
+            end
+            
+            if tools[slotNumber] then
+                tool = tools[slotNumber]
+            end
+        end
+    end
+    
+    -- Update display
+    if tool and tool.Parent then
+        toolIcon.Image = tool.TextureId or ""
+        customIndicator.Visible = isCustom
+    else
+        toolIcon.Image = ""
+        customIndicator.Visible = false
+    end
+end
+
+-- Update all slots
+local function updateAllSlots()
+    for i = 1, 10 do
+        updateSlotDisplay(i)
+    end
+end
+
+-- Create tool selection GUI
+local function createToolSelector()
+    local toolSelectorGui = Instance.new("ScreenGui")
+    toolSelectorGui.Name = "ToolSelector"
+    toolSelectorGui.Parent = PlayerGui
+    toolSelectorGui.ResetOnSpawn = false
+    toolSelectorGui.DisplayOrder = 300
+    toolSelectorGui.Enabled = false
+    
+    -- Background
+    local background = Instance.new("Frame")
+    background.Size = UDim2.new(1, 0, 1, 0)
+    background.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    background.BackgroundTransparency = 0.5
+    background.BorderSizePixel = 0
+    background.Parent = toolSelectorGui
+    
+    -- Tool list frame
+    local toolFrame = Instance.new("Frame")
+    toolFrame.Size = UDim2.new(0, 300, 0, 400)
+    toolFrame.Position = UDim2.new(0.5, -150, 0.5, -200)
+    toolFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    toolFrame.BorderSizePixel = 0
+    toolFrame.Parent = toolSelectorGui
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 15)
+    frameCorner.Parent = toolFrame
+    
+    -- Title
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 40)
+    title.BackgroundTransparency = 1
+    title.Text = "🔧 SELECT TOOL FOR SLOT ? 🔧"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.TextScaled = true
+    title.Font = Enum.Font.GothamBold
+    title.Parent = toolFrame
+    
+    -- Scroll frame for tools
+    local scrollFrame = Instance.new("ScrollingFrame")
+    scrollFrame.Size = UDim2.new(1, -20, 1, -100)
+    scrollFrame.Position = UDim2.new(0, 10, 0, 50)
+    scrollFrame.BackgroundTransparency = 1
+    scrollFrame.BorderSizePixel = 0
+    scrollFrame.ScrollBarThickness = 8
+    scrollFrame.Parent = toolFrame
+    
+    -- List layout
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    listLayout.Padding = UDim.new(0, 5)
+    listLayout.Parent = scrollFrame
+    
+    -- Close button
+    local closeButton = Instance.new("TextButton")
+    closeButton.Size = UDim2.new(1, -20, 0, 35)
+    closeButton.Position = UDim2.new(0, 10, 1, -45)
+    closeButton.BackgroundColor3 = Color3.fromRGB(255, 100, 100)
+    closeButton.Text = "CLOSE"
+    closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeButton.TextScaled = true
+    closeButton.Font = Enum.Font.Gotham
+    closeButton.Parent = toolFrame
+    
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 8)
+    closeCorner.Parent = closeButton
+    
+    closeButton.MouseButton1Click:Connect(function()
+        toolSelectorGui.Enabled = false
+        isToolSelectMode = false
+    end)
+    
+    -- Function to populate tool list
+    local function populateToolList()
+        -- Clear existing tools
+        for _, child in pairs(scrollFrame:GetChildren()) do
+            if child:IsA("TextButton") then
+                child:Destroy()
+            end
+        end
+        
+        local backpack = LocalPlayer.Backpack
+        local character = LocalPlayer.Character
+        local tools = {}
+        
+        -- Get tools from backpack
+        if backpack then
+            for _, tool in pairs(backpack:GetChildren()) do
+                if tool:IsA("Tool") then
+                    table.insert(tools, tool)
+                end
+            end
+        end
+        
+        -- Get equipped tool
+        if character then
+            for _, tool in pairs(character:GetChildren()) do
+                if tool:IsA("Tool") then
+                    table.insert(tools, tool)
+                end
+            end
+        end
+        
+        -- Add "EMPTY SLOT" option
+        local emptyButton = Instance.new("TextButton")
+        emptyButton.Size = UDim2.new(1, 0, 0, 40)
+        emptyButton.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+        emptyButton.Text = "🗑️ EMPTY SLOT"
+        emptyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+        emptyButton.TextScaled = true
+        emptyButton.Font = Enum.Font.Gotham
+        emptyButton.Parent = scrollFrame
+        
+        local emptyCorner = Instance.new("UICorner")
+        emptyCorner.CornerRadius = UDim.new(0, 8)
+        emptyCorner.Parent = emptyButton
+        
+        emptyButton.MouseButton1Click:Connect(function()
+            customSlots[selectedSlot] = nil
+            sendNotification("SLOT CLEARED", "Slot " .. selectedSlot .. " is now empty! 🗑️")
+            toolSelectorGui.Enabled = false
+            isToolSelectMode = false
+            updateAllSlots()
+        end)
+        
+        -- Create tool buttons
+        for i, tool in pairs(tools) do
+            local toolButton = Instance.new("TextButton")
+            toolButton.Size = UDim2.new(1, 0, 0, 50)
+            toolButton.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+            toolButton.Text = "🔧 " .. tool.Name
+            toolButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+            toolButton.TextScaled = true
+            toolButton.Font = Enum.Font.Gotham
+            toolButton.Parent = scrollFrame
+            
+            local toolCorner = Instance.new("UICorner")
+            toolCorner.CornerRadius = UDim.new(0, 8)
+            toolCorner.Parent = toolButton
+            
+            -- Tool icon
+            local toolIcon = Instance.new("ImageLabel")
+            toolIcon.Size = UDim2.new(0, 40, 0, 40)
+            toolIcon.Position = UDim2.new(0, 5, 0, 5)
+            toolIcon.BackgroundTransparency = 1
+            toolIcon.Image = tool.TextureId or ""
+            toolIcon.ScaleType = Enum.ScaleType.Fit
+            toolIcon.Parent = toolButton
+            
+            toolButton.MouseButton1Click:Connect(function()
+                customSlots[selectedSlot] = tool
+                sendNotification("TOOL ASSIGNED", tool.Name .. " → Slot " .. selectedSlot .. "! 🔧")
+                toolSelectorGui.Enabled = false
+                isToolSelectMode = false
+                updateAllSlots()
+            end)
+        end
+        
+        -- Update scroll canvas size
+        wait() -- Wait for layout to update
+        scrollFrame.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y)
+    end
+    
+    -- Update tool list when opened
+    toolSelectorGui:GetPropertyChangedSignal("Enabled"):Connect(function()
+        if toolSelectorGui.Enabled then
+            title.Text = "🔧 SELECT TOOL FOR SLOT " .. (selectedSlot or "?") .. " 🔧"
+            populateToolList()
+        end
+    end)
+    
+    return toolSelectorGui
+end
+
+-- Create position adjustment GUI
+local function createPositionGUI()
+    local positionGui = Instance.new("ScreenGui")
+    positionGui.Name = "HotbarPositionController"
+    positionGui.Parent = PlayerGui
+    positionGui.ResetOnSpawn = false
+    positionGui.DisplayOrder = 200
+    
+    -- Control panel
+    local controlPanel = Instance.new("Frame")
+    controlPanel.Name = "ControlPanel"
+    controlPanel.Size = UDim2.new(0, 220, 0, 160)
+    controlPanel.Position = UDim2.new(0, 10, 0, 10)
+    controlPanel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    controlPanel.BorderSizePixel = 0
+    controlPanel.Active = true
+    controlPanel.Draggable = true
+    controlPanel.Parent = positionGui
+    
+    local controlCorner = Instance.new("UICorner")
+    controlCorner.CornerRadius = UDim.new(0, 10)
+    controlCorner.Parent = controlPanel
+    
+    -- Title
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 25)
+    title.Position = UDim2.new(0, 0, 0, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "🔧 HOTBAR CONTROLS 🔧"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.TextScaled = true
+    title.Font = Enum.Font.GothamBold
+    title.Parent = controlPanel
+    
+    -- Position presets
+    local presets = {
+        {name = "BOTTOM CENTER", pos = UDim2.new(0.5, -250, 1, -70)},
+        {name = "TOP CENTER", pos = UDim2.new(0.5, -250, 0, 20)},
+        {name = "LEFT SIDE", pos = UDim2.new(0, 10, 0.5, -25)},
+        {name = "RIGHT SIDE", pos = UDim2.new(1, -510, 0.5, -25)}
+    }
+    
+    for i, preset in ipairs(presets) do
+        local button = Instance.new("TextButton")
+        button.Size = UDim2.new(0.48, 0, 0, 20)
+        button.Position = UDim2.new((i-1) % 2  0.52, 0, 0, 25 + math.floor((i-1) / 2)  25)
+        button.BackgroundColor3 = Color3.fromRGB(100, 50, 150)
+        button.Text = preset.name
+        button.TextColor3 = Color3.fromRGB(255, 255, 255)
+        button.TextScaled = true
+        button.Font = Enum.Font.Gotham
+        button.Parent = controlPanel
+        
+        local buttonCorner = Instance.new("UICorner")
+        buttonCorner.CornerRadius = UDim.new(0, 5)
+        buttonCorner.Parent = button
+        
+        button.MouseButton1Click:Connect(function()
+            if hotbarContainer then
+                hotbarContainer.Position = preset.pos
+                sendNotification("POSITION SET", preset.name .. " applied! 📱")
+            end
+        end)
+    end
+    
+    -- Clear all slots button
+    local clearAllButton = Instance.new("TextButton")
+    clearAllButton.Size = UDim2.new(1, 0, 0, 25)
+    clearAllButton.Position = UDim2.new(0, 0, 0, 75)
+    clearAllButton.BackgroundColor3 = Color3.fromRGB(255, 150, 0)
+    clearAllButton.Text = "🗑️ CLEAR ALL CUSTOM SLOTS"
+    clearAllButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+    clearAllButton.TextScaled = true
+    clearAllButton.Font = Enum.Font.Gotham
+    clearAllButton.Parent = controlPanel
+    
+    local clearCorner = Instance.new("UICorner")
+    clearCorner.CornerRadius = UDim.new(0, 5)
+    clearCorner.Parent = clearAllButton
+    
+    clearAllButton.MouseButton1Click:Connect(function()
+        customSlots = {}
+        sendNotification("CLEARED", "All custom slots cleared! 🗑️")
+        updateAllSlots()
+    end)
+    
+    -- Reset to default button
+    local resetButton = Instance.new("TextButton")
+    resetButton.Size = UDim2.new(1, 0, 0, 25)
+    resetButton.Position = UDim2.new(0, 0, 0, 105)
+    resetButton.BackgroundColor3 = Color3.fromRGB(100, 255, 100)
+    resetButton.Text = "🔄 RESET TO DEFAULT ORDER"
+    resetButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+    resetButton.TextScaled = true
+    resetButton.Font = Enum.Font.Gotham
+    resetButton.Parent = controlPanel
+    
+    local resetCorner = Instance.new("UICorner")
+    resetCorner.CornerRadius = UDim.new(0, 5)
+    resetCorner.Parent = resetButton
+    
+    resetButton.MouseButton1Click:Connect(function()
+        customSlots = {}
+        sendNotification("RESET", "Back to default tool order! 🔄")
+        updateAllSlots()
+    end)
+    
+    -- Toggle visibility button
+    local toggleButton = Instance.new("TextButton")
+    toggleButton.Size = UDim2.new(1, 0, 0, 20)
+    toggleButton.Position = UDim2.new(0, 0, 1, -25)
+    toggleButton.BackgroundColor3 = Color3.fromRGB(255, 100, 100)
+    toggleButton.Text = "HIDE CONTROLS"
+    toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    toggleButton.TextScaled = true
+    toggleButton.Font = Enum.Font.Gotham
+    toggleButton.Parent = controlPanel
+    
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(0, 5)
+    toggleCorner.Parent = toggleButton
+    
+    toggleButton.MouseButton1Click:Connect(function()
+        if controlPanel.Visible then
+            controlPanel.Visible = false
+            toggleButton.Text = "SHOW CONTROLS"
+            toggleButton.Parent = positionGui
+            toggleButton.Position = UDim2.new(0, 10, 0, 10)
+            toggleButton.Size = UDim2.new(0, 120, 0, 30)
+        else
+            controlPanel.Visible = true
+            toggleButton.Text = "HIDE CONTROLS"
+            toggleButton.Parent = controlPanel
+            toggleButton.Position = UDim2.new(0, 0, 1, -25)
+            toggleButton.Size = UDim2.new(1, 0, 0, 20)
+        end
+    end)
+    
+    return positionGui
+end
+
+-- Main mobile hotbar expansion
+local function expandMobileHotbar()
+    local success, error = pcall(function()
+        
+        -- Create tool selector first
+        toolSelector = createToolSelector()
+        
+        -- Create main hotbar GUI
+        local mobileHotbar = Instance.new("ScreenGui")
+        mobileHotbar.Name = "MobileHotbarExpander"
+        mobileHotbar.Parent = PlayerGui
+        mobileHotbar.ResetOnSpawn = false
+        mobileHotbar.DisplayOrder = 100
+        
+        -- Hotbar container (draggable)
+        hotbarContainer = Instance.new("Frame")
+        hotbarContainer.Name = "HotbarContainer"
+        hotbarContainer.Size = UDim2.new(0, 500, 0, 50)
+        hotbarContainer.Position = UDim2.new(0.5, -250, 1, -70)
+        hotbarContainer.BackgroundTransparency = 1
+        hotbarContainer.Active = true
+        hotbarContainer.Parent = mobileHotbar
+        
+        -- Drag handle
+        local dragHandle = Instance.new("Frame")
+        dragHandle.Name = "DragHandle"
+        dragHandle.Size = UDim2.new(1, 0, 0, 10)
+        dragHandle.Position = UDim2.new(0, 0, 0, -10)
+        dragHandle.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+        dragHandle.BackgroundTransparency = 0.8
+        dragHandle.BorderSizePixel = 0
+        dragHandle.Active = true
+        dragHandle.Parent = hotbarContainer
+        
+        local dragCorner = Instance.new("UICorner")
+        dragCorner.CornerRadius = UDim.new(0, 5)
+        dragCorner.Parent = dragHandle
+        
+        local dragLabel = Instance.new("TextLabel")
+        dragLabel.Size = UDim2.new(1, 0, 1, 0)
+        dragLabel.BackgroundTransparency = 1
+        dragLabel.Text = "📱 DRAG TO MOVE 📱"
+        dragLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+        dragLabel.TextScaled = true
+        dragLabel.Font = Enum.Font.GothamBold
+        dragLabel.Parent = dragHandle
+        
+        -- Setup dragging
+        dragHandle.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                isDragging = true
+                dragStart = input.Position
+                startPos = hotbarContainer.Position
+                dragHandle.BackgroundTransparency = 0.5
+            end
+        end)
+        
+        dragHandle.InputChanged:Connect(function(input)
+            if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                hotbarContainer.Position = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+            end
+        end)
+        
+        UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if isDragging then
+                    isDragging = false
+                    dragHandle.BackgroundTransparency = 0.8
+                end
+            end
+        end)
+        
+        -- Create 10 customizable slots
+        for i = 1, 10 do
+            local slot = Instance.new("TextButton")
+            slot.Name = "MobileSlot" .. i
+            slot.Size = UDim2.new(0, 45, 0, 45)
+            slot.Position = UDim2.new(0, (i-1) * 50, 0, 0)
+            slot.BackgroundColor3 = i <= 6 and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(100, 50, 150)
+            slot.BorderSizePixel = 2
+            slot.BorderColor3 = Color3.fromRGB(255, 255, 255)
+            slot.Text = ""
+            slot.Parent = hotbarContainer
+            
+            slotButtons[i] = slot
+            
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 8)
+            corner.Parent = slot
+            
+            -- Slot number
+            local slotLabel = Instance.new("TextLabel")
+            slotLabel.Size = UDim2.new(0, 12, 0, 12)
+            slotLabel.Position = UDim2.new(0, 2, 0, 2)
+            slotLabel.BackgroundTransparency = 1
+            slotLabel.Text = tostring(i)
+            slotLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+            slotLabel.TextScaled = true
+            slotLabel.Font = Enum.Font.GothamBold
+            slotLabel.Parent = slot
+
+            -- Tool icon
+            local toolIcon = Instance.new("ImageLabel")
+            toolIcon.Name = "ToolIcon"
+            toolIcon.Size = UDim2.new(0, 35, 0, 35)
+            toolIcon.Position = UDim2.new(0, 5, 0, 5)
+            toolIcon.BackgroundTransparency = 1
+            toolIcon.Image = ""
+            toolIcon.ScaleType = Enum.ScaleType.Fit
+            toolIcon.Parent = slot
+            
+            -- Custom indicator (green dot for custom assignments)
+            local customIndicator = Instance.new("Frame")
+            customIndicator.Name = "CustomIndicator"
+            customIndicator.Size = UDim2.new(0, 8, 0, 8)
+            customIndicator.Position = UDim2.new(1, -10, 0, 2)
+            customIndicator.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            customIndicator.BorderSizePixel = 0
+            customIndicator.Visible = false
+            customIndicator.Parent = slot
+            
+            local indicatorCorner = Instance.new("UICorner")
+            indicatorCorner.CornerRadius = UDim.new(1, 0)
+            indicatorCorner.Parent = customIndicator
+            
+            -- Click to equip
+            slot.MouseButton1Click:Connect(function()
+                equipToolFromSlot(i)
+            end)
+            
+            -- Hold to customize
+            local holdTime = 0
+            local isHolding = false
+            
+            slot.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    isHolding = true
+                    holdTime = 0
+                    
+                    spawn(function()
+                        while isHolding do
+                            holdTime = holdTime + 0.1
+                            if holdTime >= 1 then -- Hold for 1 second
+                                selectedSlot = i
+                                toolSelector.Enabled = true
+                                sendNotification("CUSTOMIZE", "Select tool for slot " .. i .. "! 🔧")
+                                break
+                            end
+                            wait(0.1)
+                        end
+                    end)
+                end
+            end)
+            
+            slot.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    isHolding = false
+                end
+            end)
+        end
+        
+        -- Create position control GUI
+        createPositionGUI()
+        
+        -- Auto-update slots every second
+        spawn(function()
+            while wait(1) do
+                updateAllSlots()
+            end
+        end)
+        
+        -- Initial update
+        updateAllSlots()
+        
+        sendNotification("SUCCESS", "Mobile Hotbar Expanded! 📱💀")
+        
+    end)
+    
+    if not success then
+        sendNotification("ERROR", "Failed to create hotbar: " .. tostring(error))
+    end
+end
+
+-- Initialize the hotbar
+expandMobileHotbar()
